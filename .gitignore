@@ -1,0 +1,18 @@
+# Mail settings belong outside the repo (see config.example.json); never commit a real one.
+config.json
+mail-config.json
+*.local.json
+
+# Runtime files written by monitor.py and watchdog.py
+state/
+outbox/
+*.lock
+*.corrupt
+*.tmp
+*.log
+
+# Python and OS clutter
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store

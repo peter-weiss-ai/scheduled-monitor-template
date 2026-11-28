@@ -1,0 +1,33 @@
+# Example cron entries for scheduled-monitor-template. Install with `crontab -e`.
+#
+# All times below are UTC. Cron reads them in the machine's own time zone, so
+# either run the machine on UTC, convert the times, or add a CRON_TZ=UTC line
+# where your cron supports it. The times are arbitrary examples; pick your own.
+#
+# Replace every /path/to/... placeholder. Cron's PATH is short; if python3 is
+# not in /usr/bin, give its full path. The mail settings file lives outside the
+# repo and is named through the environment, never committed.
+#
+# Point these entries at a fixed copy of the code that you have read: a tagged
+# checkout (git clone --branch <tag>) or a folder copied from a commit you
+# reviewed. Do not point them at a clone you pull into. Cron runs whatever is
+# in that folder, unattended, with your mail login available, so review the
+# diff before you update the copy.
+
+MONITOR_CONFIG=/path/to/config.json
+
+# 1. Check a page every 15 minutes. Run it once by hand with --seed first, so
+#    the items already listed do not all arrive as "new".
+*/15 * * * * cd /path/to/scheduled-monitor-template && python3 monitor.py --source https://example.com/workshops --label "Example workshops" >> /path/to/logs/monitor.log 2>&1
+
+# 2. Watch the monitor itself: one notice per UTC day in which it never ran.
+#    --no-summary because the monitor sends its own alerts.
+30 23 * * * cd /path/to/scheduled-monitor-template && python3 watchdog.py --period daily --no-summary --label "Example workshops monitor" >> /path/to/logs/watchdog.log 2>&1
+
+# 3. Back up a weekly AI-agent task (see examples/agent-task.example.md) that is
+#    due on Saturdays at 03:00 UTC. The task runs watchdog.py itself when it
+#    ends; these two runs send the summary if that send failed, or one "no run
+#    this week" notice. Both fall in the same ISO week (Monday to Sunday) as the
+#    task. Its own state directory keeps it apart from entry 2.
+0 7 * * 6 cd /path/to/scheduled-monitor-template && python3 watchdog.py --period weekly --run-record /path/to/tracker-task/last_run.json --state-dir /path/to/tracker-task/watchdog --label "Meetup tracker" >> /path/to/logs/tracker-watchdog.log 2>&1
+0 3 * * 0 cd /path/to/scheduled-monitor-template && python3 watchdog.py --period weekly --run-record /path/to/tracker-task/last_run.json --state-dir /path/to/tracker-task/watchdog --label "Meetup tracker" >> /path/to/logs/tracker-watchdog.log 2>&1

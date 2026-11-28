@@ -1,0 +1,10 @@
+{
+  "finished_at": "2031-03-08T03:07:12Z",
+  "status": "ok",
+  "error": null,
+  "changes": [
+    "added: Harbor Data Summit, online, 12 Jun 2031 (source: https://events.example.com/harbor-data-summit)",
+    "updated: Northwind ML Day, talk proposals due 2 May 2031 -> 9 May 2031 (source: https://example.org/northwind-ml-day)",
+    "not checked: https://example.org/conference-calendar (HTTP 403)"
+  ]
+}
