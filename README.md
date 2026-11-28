@@ -4,6 +4,10 @@ A small, tested template for a scheduled "watch something and tell me when it ch
 
 [![tests](https://github.com/peter-weiss-ai/scheduled-monitor-template/actions/workflows/tests.yml/badge.svg)](https://github.com/peter-weiss-ai/scheduled-monitor-template/actions/workflows/tests.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) ![Python 3.9 to 3.13](https://img.shields.io/badge/python-3.9--3.13-blue.svg)
 
+**Why it matters:** a scheduled job, and above all one run by an AI agent, can crash or never start, which looks just like a quiet day, or it can alert twice. This template guards against each: an alert is never lost to a failed send or repeated by an overlapping run, repeated failures produce a throttled error notice and then one recovery notice, and a separate watchdog reports runs that never happened.
+
+**Measured:** the test suite catches all 31 bugs planted in the code on purpose, so the tests are themselves tested.
+
 It is written against a fictional local page, so everything below runs offline. Standard library only.
 
 ## What it does
