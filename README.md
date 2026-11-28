@@ -21,12 +21,12 @@ It is written against a fictional local page, so everything below runs offline. 
 
 ## My part
 
-Claude Code wrote most of the code under my direction and review. My part:
+I owned this project end to end: the spec, the design calls and the review. Claude Code wrote most of the code under my direction.
 
-- **Silence has to mean something.** I specified that a scheduled job reports two things, what changed and whether it ran at all, so a missed run produces a message instead of silence. That is the watchdog.
-- **Failures without noise.** I asked for a failing job to be told apart from a quiet one without a flood of mail: an error notice at most once per period, throttled separately from how often the job checks, and one recovery notice once it works again.
-- **Caught: a duplicate alert.** It came from two scheduled runs overlapping, so the template takes an exclusive lock, and a second run can't take it (tested).
-- **cron, not launchd.** I chose cron after a test showed launchd jobs were silently denied access to protected folders.
+- **Specified the core contract:** a scheduled job reports what changed and whether it ran at all, so a missed run produces a message instead of silence. That is the watchdog.
+- **Designed the failure handling:** a failing job is told apart from a quiet one without a flood of mail: an error notice at most once per period, throttled separately from how often the job checks, and one recovery notice once it works again.
+- **Caught a duplicate alert** from two overlapping runs, and had the fix built in: an exclusive lock that a second run can't take (tested).
+- **Chose cron over launchd** after a test showed launchd jobs were silently denied access to protected folders.
 
 The repository contains only synthetic example data.
 
