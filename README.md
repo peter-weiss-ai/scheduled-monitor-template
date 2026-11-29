@@ -19,17 +19,6 @@ It is written against a fictional local page, so everything below runs offline. 
 - Watches the job itself: `watchdog.py` sends one notice for each hour, day or week with no run, and emails any run summary that has not gone out yet. It works with `monitor.py` or with a scheduled AI-agent task that writes the same run record ([examples/agent-task.example.md](examples/agent-task.example.md)).
 - `--dry-run` prints what would be sent and writes nothing; `--outbox DIR` writes `.eml` files instead of using SMTP.
 
-## My part
-
-I owned this project end to end: the spec, the design calls and the review. Claude Code wrote most of the code under my direction.
-
-- **Specified the core contract:** a scheduled job reports what changed and whether it ran at all, so a missed run produces a message instead of silence. That is the watchdog.
-- **Designed the failure handling:** a failing job is told apart from a quiet one without a flood of mail: an error notice at most once per period, throttled separately from how often the job checks, and one recovery notice once it works again.
-- **Caught a duplicate alert** from two overlapping runs, and had the fix built in: an exclusive lock that a second run can't take (tested).
-- **Chose cron over launchd** after a test showed launchd jobs were silently denied access to protected folders.
-
-The repository contains only synthetic example data.
-
 ## Quick start
 
 From the repository root, with Python 3.9 or later and nothing to install:
@@ -233,6 +222,10 @@ caught  watchdog skips at once instead of waiting for the lock
 - [examples/agent-task.example.md](examples/agent-task.example.md): guardrails for an AI agent that edits a shared tracker, and its run-record contract.
 - [notify.py](notify.py): config validation, the single recipient, subject cleaning and dry runs.
 - [tests/test_monitor.py](tests/test_monitor.py): end-to-end runs against a fake SMTP server.
+
+## Credits
+
+Designed by me, built with Claude Code. The repository contains only synthetic example data.
 
 ## License
 
