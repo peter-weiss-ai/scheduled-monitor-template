@@ -4,7 +4,7 @@ A small, tested template for a scheduled "watch something and tell me when it ch
 
 [![tests](https://github.com/peter-weiss-ai/scheduled-monitor-template/actions/workflows/tests.yml/badge.svg)](https://github.com/peter-weiss-ai/scheduled-monitor-template/actions/workflows/tests.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) ![Python 3.9 to 3.13](https://img.shields.io/badge/python-3.9--3.13-blue.svg)
 
-**Why it matters:** a scheduled job, and above all one run by an AI agent, can crash or never start, which looks just like a quiet day, or it can alert twice. This template guards against each: an alert is never lost to a failed send or repeated by an overlapping run, repeated failures send a rate-limited error notice and then one notice when the source recovers, and a separate watchdog reports runs that never happened.
+**Why it matters:** a scheduled job, especially one run by an AI agent, can crash or never start, which looks just like a quiet day, or it can alert twice. Here an alert is never lost to a failed send or repeated by an overlapping run, repeated failures send a rate-limited error notice and then one recovery notice, and a separate watchdog reports runs that never happened.
 
 **Measured:** a script plants 31 bugs in the code, one at a time (for example, marking an item seen before its email is sent), and the test suite fails on every one, so the tests check the promised behavior rather than just running the code.
 
@@ -14,8 +14,8 @@ It is written against a fictional local page, so everything below runs offline. 
 
 - Fetches a page (an http(s) URL or a local file), parses its items and sends one email listing the items it has not alerted on before.
 - Keeps an item unseen until its alert has actually been delivered, so a failed send is retried on the next run instead of lost.
-- Survives the usual ways a scheduled job goes wrong: overlapping runs (an exclusive lock), a crash mid-write (state files are replaced in one step, never left half-written), a corrupt state file (set aside, then a fresh start) and a failing source (rate-limited error notices, then one recovery notice).
-- Treats the page as untrusted: titles, details and errors are flattened to one line before they reach a subject or body, error messages never repeat the source URL, redirects are followed only to http(s), a local source must be a regular file, a page over 500 KB is refused, a parse that runs past 30 seconds is stopped, and nothing is passed to a shell or AppleScript.
+- Survives the usual ways a scheduled job goes wrong: overlapping runs (an exclusive lock), a crash mid-write (state files are replaced in one step), a corrupt state file (set aside, then a fresh start) and a failing source (rate-limited error notices, then one recovery notice).
+- Treats the page as untrusted: text is flattened to one line before it reaches a subject or body, error messages never repeat the source URL, redirects are followed only to http(s), pages over 500 KB and parses over 30 seconds are stopped, and nothing is passed to a shell or AppleScript.
 - Watches the job itself: `watchdog.py` sends one notice for each hour, day or week with no run, and emails any run summary that has not gone out yet. It works with `monitor.py` or with a scheduled AI-agent task that writes the same run record ([examples/agent-task.example.md](examples/agent-task.example.md)).
 - `--dry-run` prints what would be sent and writes nothing; `--outbox DIR` writes `.eml` files instead of using SMTP.
 
@@ -116,10 +116,10 @@ To use it on a real page:
    export MONITOR_CONFIG=~/.config/scheduled-monitor/config.json
    ```
 
-2. Fill in your SMTP host, login and an app password. Use a dedicated alerts-only mail account, not your main one: the password sits in a plain JSON file and the job uses it unattended. Port 465 uses TLS from the start; for port 587 set `"starttls": true`. The `to` field takes exactly one address.
+2. Fill in your SMTP host, login and an app password. Use a dedicated alerts-only mail account, since the password sits in a plain JSON file and the job uses it unattended. Port 465 uses TLS from the start; for port 587 set `"starttls": true`. The `to` field takes exactly one address.
 3. Set `SOURCE` and `LABEL` in the marked block at the top of `monitor.py` (or pass `--source` and `--label`), and adapt `parse()` to the page's markup. Pages over 500 KB are refused; raise `MAX_BYTES` if yours really is bigger.
 4. Run it once with `--seed`, so the items already listed are recorded without an alert.
-5. Add the entries from [examples/cron-entries.txt](examples/cron-entries.txt) with `crontab -e`. Their times are arbitrary examples in UTC. Point them at a fixed copy of the code that you have read (a tagged checkout or a copied folder), not at a clone you pull into: cron runs whatever is in that folder, unattended, with your mail login, so review the diff before you update the copy.
+5. Add the entries from [examples/cron-entries.txt](examples/cron-entries.txt) with `crontab -e` (the times are examples, in UTC). Point them at a fixed copy of the code that you have read, not a clone you pull into: cron runs whatever is in that folder, unattended, with your mail login.
 
 ## How it works
 
@@ -144,24 +144,24 @@ Each `monitor.py` run takes a lock, fetches and parses the source, compares item
 ## Design decisions
 
 - **Mark items seen only after delivery.** An alert is never lost to a failed send; the next run tries again. The trade-off is at-least-once delivery: if the server accepts a message but the connection drops before it confirms, the alert can arrive twice.
-- **Keep seen ids as an ordered, capped list, and never drop an id that is still on the page.** State stays bounded, and the oldest ids go first. A capped set would drop arbitrary ids and re-alert on old items. The trade-off: an item that leaves the page, falls past the cap and later returns is alerted again.
+- **Keep seen ids as an ordered, capped list, and never drop an id that is still on the page.** State stays bounded and the oldest ids go first, where a capped set would drop arbitrary ids and re-alert on old items. The trade-off: an item that leaves the page, falls past the cap and later returns is alerted again.
 - **Use a kernel lock (`flock`), and skip rather than queue an overlapping run.** The kernel releases the lock however the process dies, so there is no stale lock file to clean up. `monitor.py` skips at once, because the next run is minutes away; `watchdog.py` first waits up to `--wait` seconds (default 30), so an AI agent's own call is not lost when it overlaps the cron copy. The trade-off is POSIX only, and `flock` is unreliable on some network file systems.
-- **Bound the parse in time as well as in bytes.** The standard-library HTML parser is quadratic on some malformed markup on Pythons without the CVE-2025-6069 fix; there, 210 KB of repeated `<a ` takes minutes to parse, and the run would hold the lock all that time. So a page over 500 KB is refused, and a parse that runs past 30 seconds (`PARSE_SECONDS`) is stopped and counted as a failed run. The trade-off: the limit uses `SIGALRM`, so it holds only in the main thread of a POSIX process, and a genuinely larger page needs `MAX_BYTES` raised by hand.
-- **Throttle error notices and send a recovery notice only after an error notice.** A single network blip sends nothing, and nobody gets a "back online" email about an outage they never heard of. The trade-off: an outage shorter than `--error-after` runs passes silently, though each failed run prints a status line to the cron log and is in the run record until the next run replaces it.
+- **Bound the parse in time as well as in bytes.** On Pythons without the CVE-2025-6069 fix, the standard-library HTML parser is quadratic on some malformed markup (210 KB of repeated `<a ` takes minutes), and the run would hold the lock all that time. So a page over 500 KB is refused, and a parse that runs past 30 seconds (`PARSE_SECONDS`) is stopped and counted as a failed run. The trade-off: the limit uses `SIGALRM`, so it holds only in the main thread of a POSIX process.
+- **Throttle error notices and send a recovery notice only after an error notice.** A single network blip sends nothing, and nobody gets a "back online" email about an outage they never heard of. The trade-off: an outage shorter than `--error-after` runs passes silently, though each failed run is in the cron log and the run record.
 - **Wrap a non-deterministic job in a deterministic watchdog.** A scheduled AI agent can fail, stall or not start at all, so the part that reports on it must not be the agent. The agent's only duty is to write a run record, even on failure; the watchdog decides what to send. The trade-off is a second cron entry and a run-record contract the job must keep.
-- **Schedule with cron, and keep the job out of macOS-protected folders.** macOS privacy controls can silently stop a scheduled job from reading `~/Documents`, `~/Desktop` or `~/Downloads`, with no prompt. Keep the code and its state elsewhere (for example under `~/.local/share`), or grant access on purpose, and test the scheduler you pick against that folder. The trade-off: cron does not catch up on runs missed while the machine sleeps, which is one more reason for the watchdog.
+- **Schedule with cron, and keep the job out of macOS-protected folders.** macOS privacy controls can silently stop a scheduled job from reading `~/Documents`, `~/Desktop` or `~/Downloads`. Keep the code and its state elsewhere (for example under `~/.local/share`), or grant access on purpose. The trade-off: cron does not catch up on runs missed while the machine sleeps, which is one more reason for the watchdog.
 
 ## How I know it works
 
-- 87 `unittest` tests, standard library only and no network. They use a fake SMTP class, temp directories, and child processes for the lock, crash, FIFO and hostile-markup cases. What they cover:
+- 87 `unittest` tests, standard library only and no network, using a fake SMTP class, temp directories, and child processes for the lock, crash, FIFO and hostile-markup cases. They cover:
   - State: a second process cannot take the lock, a crashed holder leaves no stale lock, and a waiting watchdog gets the lock once the holder finishes; state survives a process killed mid-write; a corrupt state file is set aside.
   - Alerts: each item is alerted exactly once and stays deduped past the cap, in insertion order; items without a link of their own keep distinct ids; a failed send leaves the item unseen and it is retried; error notices are throttled, and a recovery notice follows only an error notice; dry runs send and write nothing, even with a corrupt state file.
   - Mail: missing or incomplete config is skipped with a log line; exactly one address, with no trailing newline; STARTTLS comes before login; subjects and bodies cannot gain headers or lines from page titles or details.
-  - Fetching and parsing: the honest user agent and the timeout are passed on; redirects are followed only to http(s); FIFOs, directories and pages over 500 KB are refused; error messages never repeat the source URL; a parse that runs too long is stopped and recorded as a failure, including on the hostile markup behind CVE-2025-6069, and the lock is released and the signal handler restored; a parse that finishes just as the alarm goes off still counts as a success.
+  - Fetching and parsing: the honest user agent and the timeout are passed on; redirects are followed only to http(s); FIFOs, directories and pages over 500 KB are refused; error messages never repeat the source URL; a parse that runs too long, including on the hostile markup behind CVE-2025-6069, is stopped and recorded as a failure, and the lock is released and the signal handler restored.
   - Watchdog: one notice per period; an unsent summary goes out later; a crash between two messages does not resend the first; run-record times are read the same way on every Python version.
-  - Hygiene: dates are formatted without platform-specific `strftime` flags, imports run nothing, and no module calls a shell or AppleScript; the example agent prompt quotes no injection text and asks for where such text was seen, never the text; the CI workflow has read-only permissions and does not keep its token.
+  - Hygiene: no platform-specific `strftime` flags, imports run nothing, and no module calls a shell or AppleScript; the example agent prompt quotes no injection text; the CI workflow has read-only permissions and does not keep its token.
 - CI runs the suite on Ubuntu with Python 3.10 and 3.13. I also ran it on macOS with Python 3.9 and 3.13.
-- The tests are checked against planted bugs. `python3 tests/mutation_check.py` first checks that the unchanged suite passes, then breaks one promised behavior at a time in a temp copy (for example, marking items seen before the send succeeds, or skipping STARTTLS) and confirms that the suite fails. Result: 31 of 31 planted bugs caught. It takes about three minutes.
+- The tests are checked against planted bugs. `python3 tests/mutation_check.py` first checks that the unchanged suite passes, then breaks one promised behavior at a time in a temp copy and confirms that the suite fails. Result: 31 of 31 planted bugs caught, in about three minutes. The first lines and the last of its output:
 
 ```sh
 python3 tests/mutation_check.py
@@ -174,45 +174,21 @@ caught  error notices not throttled
 caught  seen ids kept as an unordered set
 caught  ids still on the page dropped at the cap
 caught  dry run writes state
-caught  dry run quarantines a corrupt state file
-caught  dry run sends mail
-caught  no lock
-caught  state written in place, not atomically
-caught  missing config crashes instead of being skipped
-caught  subject not sanitized
-caught  item details not sanitized
-caught  an address with a final newline accepted
-caught  STARTTLS skipped before login
-caught  platform-specific date format
-caught  fetch errors repeat the source URL
-caught  fetch timeout ignored
-caught  browser user agent sent
-caught  redirects to other schemes followed
-caught  a FIFO or directory opened as a source
-caught  pages up to 2 MB accepted again
-caught  a parse that runs too long is not stopped
-caught  an alarm just after the parse fails the run
-caught  a failed cleanup leaves the alarm handler installed
-caught  items without their own link share one id
-caught  watchdog resends in the same period
-caught  watchdog never records what it sent
-caught  watchdog saves its state only at the end
-caught  watchdog reports a missed run every time
-caught  watchdog skips at once instead of waiting for the lock
+...
 31 of 31 planted bugs caught by the tests
 ```
 
 ## Limits
 
-- It is a template. `parse()` reads only the fixture's markup (`<li class="item" data-id="...">`); a real page needs its own parser. There is no RSS or Atom parser, no JavaScript rendering and no login support. Pages that need a browser, cookies or a way around bot protection are out of scope by design.
+- It is a template. `parse()` reads only the fixture's markup (`<li class="item" data-id="...">`), so a real page needs its own parser. There is no RSS or Atom parser, no JavaScript rendering and no login support.
 - Email only, to one recipient, over SMTP with a password login. No OAuth.
 - POSIX only (Linux, macOS), because the lock uses `fcntl`.
-- Use a Python release that includes the fix for CVE-2025-6069. Without it (Apple's `/usr/bin/python3`, 3.9.6, for example), some malformed pages parse in quadratic time, and only the 30-second limit stops them.
-- The fetch timeout applies to each network read, not to the whole request, so a server that trickles bytes can hold a run for a long time. DNS lookups are not covered by the timeout either. Later runs skip while the lock is held, and the watchdog reports the gap.
+- Use a Python release that includes the fix for CVE-2025-6069. Without it (Apple's `/usr/bin/python3`, 3.9.6, for example), some malformed pages parse in quadratic time until the 30-second limit stops them.
+- The fetch timeout applies to each network read, not to the whole request or the DNS lookup, so a server that trickles bytes can hold a run for a long time. Later runs skip while the lock is held, and the watchdog reports the gap.
 - Delivery is at least once, not exactly once (see design decisions).
-- Run-record times must use the extended ISO 8601 form in the example (`2031-03-08T03:07:12Z`, or an offset such as `+02:00`); the basic form (`20310308T030712Z`) and bare dates are rejected the same way on every Python version, and count as no valid run.
+- Run-record times must use the extended ISO 8601 form in the example (`2031-03-08T03:07:12Z`, or an offset such as `+02:00`); other forms count as no valid run.
 - Watchdog periods are a UTC hour, day or ISO week. It cannot express a schedule like "twice a week", and it must be scheduled after the job is due, or it reports a run that simply has not happened yet.
-- The agent prompt is an example. The watchdog makes sure you hear about every run and every missed week, as long as cron starts it and mail gets through; it cannot check that the agent's edits are correct.
+- The agent prompt is an example. The watchdog makes sure you hear about every run and every missed period, as long as cron starts it and mail gets through; it cannot check that the agent's edits are correct.
 
 ## Where to look first
 
