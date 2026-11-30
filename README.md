@@ -1,12 +1,12 @@
 # Scheduled monitor template
 
-A small, tested template for a scheduled "watch something and tell me when it changes" job: fetch, parse, diff against saved state, alert once, survive failures.
+A small, tested template for a scheduled "watch something and tell me when it changes" job, run by cron or by an AI agent on a schedule: fetch a page, find the items it has not seen before, email them once, and keep working through failures.
 
 [![tests](https://github.com/peter-weiss-ai/scheduled-monitor-template/actions/workflows/tests.yml/badge.svg)](https://github.com/peter-weiss-ai/scheduled-monitor-template/actions/workflows/tests.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) ![Python 3.9 to 3.13](https://img.shields.io/badge/python-3.9--3.13-blue.svg)
 
-**Why it matters:** a scheduled job, and above all one run by an AI agent, can crash or never start, which looks just like a quiet day, or it can alert twice. This template guards against each: an alert is never lost to a failed send or repeated by an overlapping run, repeated failures produce a throttled error notice and then one recovery notice, and a separate watchdog reports runs that never happened.
+**Why it matters:** a scheduled job, and above all one run by an AI agent, can crash or never start, which looks just like a quiet day, or it can alert twice. This template guards against each: an alert is never lost to a failed send or repeated by an overlapping run, repeated failures send a rate-limited error notice and then one notice when the source recovers, and a separate watchdog reports runs that never happened.
 
-**Measured:** the test suite catches all 31 bugs planted in the code on purpose, so the tests are themselves tested.
+**Measured:** a script plants 31 bugs in the code, one at a time (for example, marking an item seen before its email is sent), and the test suite fails on every one, so the tests check the promised behavior rather than just running the code.
 
 It is written against a fictional local page, so everything below runs offline. Standard library only.
 
@@ -14,7 +14,7 @@ It is written against a fictional local page, so everything below runs offline. 
 
 - Fetches a page (an http(s) URL or a local file), parses its items and sends one email listing the items it has not alerted on before.
 - Keeps an item unseen until its alert has actually been delivered, so a failed send is retried on the next run instead of lost.
-- Survives the usual ways a scheduled job goes wrong: overlapping runs (an exclusive lock), a crash mid-write (atomic state files), a corrupt state file (set aside, then a fresh start) and a failing source (throttled error notices, then one recovery notice).
+- Survives the usual ways a scheduled job goes wrong: overlapping runs (an exclusive lock), a crash mid-write (state files are replaced in one step, never left half-written), a corrupt state file (set aside, then a fresh start) and a failing source (rate-limited error notices, then one recovery notice).
 - Treats the page as untrusted: titles, details and errors are flattened to one line before they reach a subject or body, error messages never repeat the source URL, redirects are followed only to http(s), a local source must be a regular file, a page over 500 KB is refused, a parse that runs past 30 seconds is stopped, and nothing is passed to a shell or AppleScript.
 - Watches the job itself: `watchdog.py` sends one notice for each hour, day or week with no run, and emails any run summary that has not gone out yet. It works with `monitor.py` or with a scheduled AI-agent task that writes the same run record ([examples/agent-task.example.md](examples/agent-task.example.md)).
 - `--dry-run` prints what would be sent and writes nothing; `--outbox DIR` writes `.eml` files instead of using SMTP.
