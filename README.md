@@ -8,7 +8,7 @@ A small, tested template for a scheduled "watch something and tell me when it ch
 
 **Measured:** a script plants 31 bugs in the code, one at a time (for example, marking an item seen before its email is sent), and the test suite fails on every one, so the tests check the promised behavior rather than just running the code.
 
-It is written against a fictional local page, so everything below runs offline. Standard library only.
+It is written against a bundled sample page, so everything below runs offline. Standard library only.
 
 ## What it does
 
@@ -35,7 +35,7 @@ Ran 90 tests in 4.072s
 OK
 ```
 
-Check the bundled fictional page without sending or writing anything. `--now` pins the clock so the output matches; leave it out in real use.
+Check the bundled sample page without sending or writing anything. `--now` pins the clock so the output matches; leave it out in real use.
 
 ```sh
 python3 monitor.py --dry-run --now 2031-03-01T09:00:00Z
@@ -202,7 +202,7 @@ caught  dry run writes state
 
 ## Credits
 
-Designed by me, built with Claude Code. The repository contains only synthetic example data.
+Designed by me, built with Claude Code.
 
 More projects: [github.com/peter-weiss-ai](https://github.com/peter-weiss-ai).
 
