@@ -1,6 +1,6 @@
 # Scheduled monitor template
 
-A small, tested template for a scheduled "watch something and tell me when it changes" job, run by cron or by an AI agent on a schedule: fetch a page, find the items it has not seen before, email them once, and keep working through failures.
+A small, tested template for a scheduled "watch something and tell me when it changes" job, run by cron or by an AI agent on a schedule: fetch a page, find the items it has not seen before, email them, and keep working through failures.
 
 [![tests](https://github.com/peter-weiss-ai/scheduled-monitor-template/actions/workflows/tests.yml/badge.svg)](https://github.com/peter-weiss-ai/scheduled-monitor-template/actions/workflows/tests.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) ![Python 3.9 to 3.13](https://img.shields.io/badge/python-3.9--3.13-blue.svg)
 
@@ -155,7 +155,7 @@ Each `monitor.py` run takes a lock, fetches and parses the source, compares item
 
 - 87 `unittest` tests, standard library only and no network, using a fake SMTP class, temp directories, and child processes for the lock, crash, FIFO and hostile-markup cases. They cover:
   - State: a second process cannot take the lock, a crashed holder leaves no stale lock, and a waiting watchdog gets the lock once the holder finishes; state survives a process killed mid-write; a corrupt state file is set aside.
-  - Alerts: each item is alerted exactly once and stays deduped past the cap, in insertion order; items without a link of their own keep distinct ids; a failed send leaves the item unseen and it is retried; error notices are throttled, and a recovery notice follows only an error notice; dry runs send and write nothing, even with a corrupt state file.
+  - Alerts: each item is alerted once per confirmed send and stays deduped past the cap, in insertion order; items without a link of their own keep distinct ids; a failed send leaves the item unseen and it is retried; error notices are throttled, and a recovery notice follows only an error notice; dry runs send and write nothing, even with a corrupt state file.
   - Mail: missing or incomplete config is skipped with a log line; exactly one address, with no trailing newline; STARTTLS comes before login; subjects and bodies cannot gain headers or lines from page titles or details.
   - Fetching and parsing: the honest user agent and the timeout are passed on; redirects are followed only to http(s); FIFOs, directories and pages over 500 KB are refused; error messages never repeat the source URL; a parse that runs too long, including on the hostile markup behind CVE-2025-6069, is stopped and recorded as a failure, and the lock is released and the signal handler restored.
   - Watchdog: one notice per period; an unsent summary goes out later; a crash between two messages does not resend the first; run-record times are read the same way on every Python version.
