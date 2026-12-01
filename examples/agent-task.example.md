@@ -67,6 +67,10 @@ Read only these pages and pages they link to on the same site.
    Record it as not checked.
 7. **Always write the run record, even when the run fails,** and write it
    last, after every sheet write. Do not send email yourself.
+8. **Write plain text only.** Write every cell value as plain text, never as
+   a formula. If a value starts with `=`, `+`, `-` or `@`, or is longer than
+   about 80 characters, do not write it: skip that cell and say so in the
+   run record.
 
 ### Steps
 

@@ -32,10 +32,10 @@ def at(hours: float) -> str:
 class FakeResponse(io.BytesIO):
     """What an opener returns: a readable body with headers."""
 
-    def __init__(self, body: bytes) -> None:
+    def __init__(self, body: bytes, content_type: str = "text/html; charset=utf-8") -> None:
         super().__init__(body)
         self.headers = email.message.Message()
-        self.headers["Content-Type"] = "text/html; charset=utf-8"
+        self.headers["Content-Type"] = content_type
 
 
 def patch_open(**kwargs):
@@ -150,6 +150,17 @@ class DeliveryFailureTests(MonitorCase):
         self.assertIn("no mail config: set MONITOR_CONFIG or pass --config; notification skipped",
                       logs.output[0])
         self.assertEqual((self.smtp.connections, self.saved()["seen"]), ([], []))
+
+    def test_a_mail_config_others_can_read_is_not_used_and_the_alert_is_retried(self):
+        os.chmod(self.config, 0o644)
+        with self.assertLogs("notify", "WARNING") as logs:
+            code, out = self.run_monitor()
+        self.assertEqual((code, out),
+                         (1, f"{T0} 3 new items; alert NOT delivered, will retry on the next run\n"))
+        self.assertIn("run chmod 600 on it", logs.output[0])
+        self.assertEqual((self.smtp.connections, self.saved()["seen"]), ([], []))
+        os.chmod(self.config, 0o600)
+        self.assertEqual(self.run_monitor(now=at(0.25)), (0, f"{at(0.25)} 3 new items; alert delivered\n"))
 
 
 class ErrorNoticeTests(MonitorCase):
@@ -331,6 +342,45 @@ class InputTests(MonitorCase):
         self.assertEqual(timeout, 7.5)
         self.assertEqual(request.get_header("User-agent"), monitor.USER_AGENT)
         self.assertTrue(any(isinstance(handler, monitor._HttpOnlyRedirects) for handler in opener.handlers))
+
+    def test_only_a_short_list_of_charsets_is_honored(self):
+        for label, codec in (("utf-8", "utf-8"), ("UTF8", "utf-8"), ("us-ascii", "ascii"),
+                             ("ISO-8859-1", "iso8859-1"), ("latin-1", "iso8859-1"), ("windows-1252", "cp1252"),
+                             ("utf-16", "utf-16"), ("idna", "utf-8"), ("punycode", "utf-8"),
+                             ("undefined", "utf-8"), ("rot13", "utf-8"), ("utf-7", "utf-8"),
+                             ("shift_jis", "utf-8"), ("no-such-charset", "utf-8"), ("", "utf-8"), (None, "utf-8")):
+            self.assertEqual(monitor._charset(label), codec, label)
+
+        def page(body: bytes, charset: str) -> str:
+            response = FakeResponse(body, f"text/html; charset={charset}")
+            with patch_open(return_value=response):
+                return monitor.fetch("https://example.com/workshops")
+
+        self.assertEqual(page("caf\u00e9".encode("latin-1"), "iso-8859-1"), "caf\u00e9")
+        self.assertEqual(page("\u20ac5 caf\u00e9".encode("cp1252"), "windows-1252"), "\u20ac5 caf\u00e9")
+        self.assertEqual(page("caf\u00e9".encode("utf-16"), "utf-16"), "caf\u00e9")
+        # idna raises even when told to replace bad bytes; the name is ignored and the page is read as utf-8
+        markup = "<ul><li>caf\u00e9</li></ul>"
+        self.assertEqual(page(markup.encode("utf-8"), "idna"), markup)
+        # punycode takes time that grows with the square of a body like this one: about half a minute here
+        digits = b"9" * monitor.MAX_BYTES
+        started = time.monotonic()
+        self.assertEqual(page(digits, "punycode"), digits.decode("ascii"))
+        self.assertLess(time.monotonic() - started, 5.0)
+
+    def test_a_body_that_cannot_be_decoded_is_a_failed_fetch(self):
+        # No listed charset raises with errors="replace", so a codec that does is put in by hand: the error
+        # must come out as a SourceError like any other failed fetch, not as an unexpected error and a traceback.
+        url = "https://example.com/feeds/private-marker"
+        with mock.patch.object(monitor, "_charset", return_value="idna"):
+            with patch_open(return_value=FakeResponse(b"\xff\xfe plain bytes", "text/html; charset=idna")):
+                with self.assertRaises(monitor.SourceError) as caught:
+                    monitor.fetch(url)
+            self.assertEqual(str(caught.exception), "fetch failed: UnicodeError")
+            with patch_open(return_value=FakeResponse(b"\xff\xfe plain bytes", "text/html; charset=idna")):
+                code, out = self.run_monitor(source=url)
+        self.assertEqual((code, out), (1, f"{T0} check failed (1 in a row): fetch failed: UnicodeError\n"))
+        self.assertEqual(self.record()["error"], "fetch failed: UnicodeError")
 
     def test_redirects_are_followed_only_to_http(self):
         handler = monitor._HttpOnlyRedirects()

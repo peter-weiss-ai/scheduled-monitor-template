@@ -49,17 +49,27 @@ class ConfigTests(TempCase):
     def test_unreadable_or_malformed_files_are_skipped(self):
         bad = self.tmp / "bad.json"
         bad.write_text("{not json")
+        os.chmod(bad, 0o600)
         with self.assertLogs("notify", "WARNING") as logs:
             self.assertIsNone(notify.load_config(str(bad)))
             self.assertIsNone(notify.load_config(str(self.tmp / "absent.json")))
         self.assertIn("is not valid JSON", logs.output[0])
         self.assertIn("could not be read (No such file or directory)", logs.output[1])
 
-    def test_config_readable_by_others_still_works_with_a_warning(self):
-        os.chmod(self.config, 0o644)
-        with self.assertLogs("notify", "WARNING") as logs:
-            self.assertTrue(notify.send("Hello", "Body", now=NOW))
-        self.assertIn("readable by other users", logs.output[0])
+    def test_config_readable_by_group_or_others_is_not_used(self):
+        for mode in (0o644, 0o640, 0o604, 0o660):
+            os.chmod(self.config, mode)
+            with self.assertLogs("notify", "WARNING") as logs:
+                self.assertFalse(notify.send("Hello", "Body", now=NOW), oct(mode))
+            self.assertEqual(len(logs.output), 1, "one log line")
+            self.assertIn("can be read by other users, so it was not used; run chmod 600 on it",
+                          logs.output[0])
+            self.assertNotIn("replace-with-an-app-password", logs.output[0])
+        self.assertEqual(self.smtp.connections, [], "the password never left the file")
+        os.chmod(self.config, 0o600)
+        self.assertTrue(notify.send("Hello", "Body", now=NOW), "made private, it is used again")
+        os.chmod(self.config, 0o400)
+        self.assertTrue(notify.send("Hello", "Body", now=NOW))
 
     def test_log_lines_never_contain_the_password(self):
         self.smtp.fail = True

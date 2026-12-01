@@ -15,7 +15,7 @@ It is written against a fictional local page, so everything below runs offline. 
 - Fetches a page (an http(s) URL or a local file), parses its items and sends one email listing the items it has not alerted on before.
 - Keeps an item unseen until its alert has actually been delivered, so a failed send is retried on the next run instead of lost.
 - Survives the usual ways a scheduled job goes wrong: overlapping runs (an exclusive lock), a crash mid-write (state files are replaced in one step), a corrupt state file (set aside, then a fresh start) and a failing source (rate-limited error notices, then one recovery notice).
-- Treats the page as untrusted: text is flattened to one line before it reaches a subject or body, error messages never repeat the source URL, redirects are followed only to http(s), pages over 500 KB and parses over 30 seconds are stopped, and nothing is passed to a shell or AppleScript.
+- Treats the page as untrusted: text is flattened to one line before it reaches a subject or body, error messages never repeat the source URL, redirects are followed only to http(s), pages over 500 KB and parses over 30 seconds are stopped, only a short list of text encodings is honored, and nothing is passed to a shell or AppleScript.
 - Watches the job itself: `watchdog.py` sends one notice for each hour, day or week with no run, and emails any run summary that has not gone out yet. It works with `monitor.py` or with a scheduled AI-agent task that writes the same run record ([examples/agent-task.example.md](examples/agent-task.example.md)).
 - `--dry-run` prints what would be sent and writes nothing; `--outbox DIR` writes `.eml` files instead of using SMTP.
 
@@ -28,9 +28,9 @@ python3 -m unittest discover -s tests
 ```
 
 ```text
-.......................................................................................
+..........................................................................................
 ----------------------------------------------------------------------
-Ran 87 tests in 4.080s
+Ran 90 tests in 4.072s
 
 OK
 ```
@@ -116,6 +116,7 @@ To use it on a real page:
    export MONITOR_CONFIG=~/.config/scheduled-monitor/config.json
    ```
 
+   The file holds a password, so `notify.py` does not use one that your group or other users can read: the send is skipped with a log line until you run `chmod 600` on it, and the alert is retried on the next run.
 2. Fill in your SMTP host, login and an app password. Use a dedicated alerts-only mail account, since the password sits in a plain JSON file and the job uses it unattended. Port 465 uses TLS from the start; for port 587 set `"starttls": true`. The `to` field takes exactly one address.
 3. Set `SOURCE` and `LABEL` in the marked block at the top of `monitor.py` (or pass `--source` and `--label`), and adapt `parse()` to the page's markup. Pages over 500 KB are refused; raise `MAX_BYTES` if yours really is bigger.
 4. Run it once with `--seed`, so the items already listed are recorded without an alert.
@@ -153,11 +154,11 @@ Each `monitor.py` run takes a lock, fetches and parses the source, compares item
 
 ## How I know it works
 
-- 87 `unittest` tests, standard library only and no network, using a fake SMTP class, temp directories, and child processes for the lock, crash, FIFO and hostile-markup cases. They cover:
+- 90 `unittest` tests, standard library only and no network, using a fake SMTP class, temp directories, and child processes for the lock, crash, FIFO and hostile-markup cases. They cover:
   - State: a second process cannot take the lock, a crashed holder leaves no stale lock, and a waiting watchdog gets the lock once the holder finishes; state survives a process killed mid-write; a corrupt state file is set aside.
   - Alerts: each item is alerted once per confirmed send and stays deduped past the cap, in insertion order; items without a link of their own keep distinct ids; a failed send leaves the item unseen and it is retried; error notices are throttled, and a recovery notice follows only an error notice; dry runs send and write nothing, even with a corrupt state file.
-  - Mail: missing or incomplete config is skipped with a log line; exactly one address, with no trailing newline; STARTTLS comes before login; subjects and bodies cannot gain headers or lines from page titles or details.
-  - Fetching and parsing: the honest user agent and the timeout are passed on; redirects are followed only to http(s); FIFOs, directories and pages over 500 KB are refused; error messages never repeat the source URL; a parse that runs too long, including on the hostile markup behind CVE-2025-6069, is stopped and recorded as a failure, and the lock is released and the signal handler restored.
+  - Mail: missing or incomplete config is skipped with a log line, and so is a config that group or others can read; exactly one address, with no trailing newline; STARTTLS comes before login; subjects and bodies cannot gain headers or lines from page titles or details.
+  - Fetching and parsing: the honest user agent and the timeout are passed on; redirects are followed only to http(s); FIFOs, directories and pages over 500 KB are refused; a page that names a charset outside the short list (`idna` or `punycode`, say) is read as UTF-8, and a body that can't be decoded is a failed fetch; error messages never repeat the source URL; a parse that runs too long, including on the hostile markup behind CVE-2025-6069, is stopped and recorded as a failure, and the lock is released and the signal handler restored.
   - Watchdog: one notice per period; an unsent summary goes out later; a crash between two messages does not resend the first; run-record times are read the same way on every Python version.
   - Hygiene: no platform-specific `strftime` flags, imports run nothing, and no module calls a shell or AppleScript; the example agent prompt quotes no injection text; the CI workflow has read-only permissions and does not keep its token.
 - CI runs the suite on Ubuntu with Python 3.10 and 3.13. I also ran it on macOS with Python 3.9 and 3.13.

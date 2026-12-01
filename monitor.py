@@ -13,6 +13,7 @@ if an error notice went out first.
 from __future__ import annotations
 
 import argparse
+import codecs
 import hashlib
 import http.client
 import logging
@@ -49,6 +50,9 @@ LABEL = "Northwind Labs workshops"
 
 USER_AGENT = "scheduled-monitor-template/1.0"  # says what it is; no browser disguise
 MAX_BYTES = 500_000  # refuse anything larger; raise it if your page really is bigger
+# The text encodings a page may name, as Python calls them (utf-8, ascii, iso-8859-1 or latin-1, windows-1252,
+# utf-16). Any other name a server sends is ignored and the page is read as utf-8.
+CHARSETS = ("utf-8", "ascii", "iso8859-1", "cp1252", "utf-16")
 PARSE_SECONDS = 30.0  # stop a parse that runs longer than this (see _time_limit)
 MAX_LISTED = 50  # items listed in one message
 STATE_NAME, LOCK_NAME, RUN_RECORD_NAME = "state.json", "monitor.lock", "last_run.json"
@@ -115,12 +119,28 @@ def _read_local(path: str) -> bytes:
         return handle.read(MAX_BYTES + 1)
 
 
+def _charset(label: object) -> str:
+    """The codec to read a page with: the charset it names if that is one of CHARSETS, else utf-8.
+
+    The name comes from the server. Python has codecs under other names that
+    are not for web pages: some raise even when told to replace bad bytes
+    (idna), and some take time that grows with the square of the input
+    (punycode). So only a short list is honored.
+    """
+    try:
+        name = codecs.lookup(label).name if isinstance(label, str) else ""
+    except (LookupError, ValueError):  # a name Python does not know, or cannot look up
+        name = ""
+    return name if name in CHARSETS else "utf-8"
+
+
 def fetch(source: str, timeout: float = 20.0) -> str:
     """Return the text of an http(s) URL or of a local regular file; nothing else is opened.
 
     `timeout` applies to each network operation (DNS lookups are not covered).
-    Redirects are followed only to http(s). Error messages never repeat the
-    source, because they end up in emails and run records.
+    Redirects are followed only to http(s). The body is decoded with one of
+    CHARSETS, utf-8 unless the server names another of them. Error messages
+    never repeat the source, because they end up in emails and run records.
     """
     charset = "utf-8"
     try:
@@ -130,19 +150,16 @@ def fetch(source: str, timeout: float = 20.0) -> str:
             opener = urllib.request.build_opener(_HttpOnlyRedirects)
             with opener.open(request, timeout=timeout) as response:
                 raw = response.read(MAX_BYTES + 1)
-                charset = response.headers.get_content_charset() or charset
+                charset = _charset(response.headers.get_content_charset())
         elif len(scheme) > 1:  # a one-letter "scheme" is a Windows drive letter
             raise SourceError(f"unsupported source type '{scheme}': use an http(s) URL or a file path")
         else:
             raw = _read_local(source)
+        if len(raw) > MAX_BYTES:
+            raise SourceError(f"fetch failed: the source is larger than {MAX_BYTES} bytes")
+        return raw.decode(charset, errors="replace")  # inside the try: a decoding error is a failed fetch too
     except (OSError, http.client.HTTPException, ValueError) as exc:
         raise SourceError(f"fetch failed: {_why(exc)}") from None
-    if len(raw) > MAX_BYTES:
-        raise SourceError(f"fetch failed: the source is larger than {MAX_BYTES} bytes")
-    try:
-        return raw.decode(charset, errors="replace")
-    except LookupError:  # the server named a charset Python does not know
-        return raw.decode("utf-8", errors="replace")
 
 
 class _ItemParser(HTMLParser):

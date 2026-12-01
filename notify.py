@@ -75,7 +75,9 @@ def _config_problem(config: Any) -> str | None:
 def load_config(path: str | None = None) -> dict | None:
     """Read SMTP settings from `path` or $MONITOR_CONFIG; None (with a log line) if unusable.
 
-    Only key names are ever logged, never values.
+    The file holds a mail password, so one that group or others can read is not
+    used: the send is skipped until it is made private (chmod 600). Only key
+    names are ever logged, never values.
     """
     path = path or os.environ.get(CONFIG_ENV)
     if not path:
@@ -85,6 +87,10 @@ def load_config(path: str | None = None) -> dict | None:
     try:
         with open(path, encoding="utf-8") as handle:
             mode = stat.S_IMODE(os.fstat(handle.fileno()).st_mode)
+            if os.name == "posix" and mode & 0o077:
+                log.warning("mail config %s can be read by other users, so it was not used; "
+                            "run chmod 600 on it; notification skipped", path)
+                return None
             config = json.load(handle)
     except OSError as exc:
         log.warning("mail config %s could not be read (%s); notification skipped",
@@ -97,8 +103,6 @@ def load_config(path: str | None = None) -> dict | None:
     if problem:
         log.warning("mail config %s: %s; notification skipped", path, problem)
         return None
-    if os.name == "posix" and mode & 0o077:
-        log.warning("mail config %s is readable by other users; run chmod 600 on it", path)
     return config
 
 
